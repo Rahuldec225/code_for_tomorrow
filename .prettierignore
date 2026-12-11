@@ -1,0 +1,48 @@
+﻿
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+build/
+coverage/
+
+# Generated Prisma Client
+generated/
+src/generated/
+
+# Prisma migrations
+prisma/migrations/
+
+# Environment files
+.env
+.env.*
+
+# Package lock files
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# Cache
+.cache/
+.tmp/
+temp/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Editor files
+.vscode/
+.idea/
+
+# Public uploaded files
+public/uploads/
+
+# Generated reports
+reports/

@@ -1,0 +1,15 @@
+export function durationMilliseconds(value: string): number {
+   const match = /^(\d+)([smhd])$/.exec(value);
+   if (!match) throw new Error('Unsupported duration');
+   const amount = Number(match[1]);
+   const unit = match[2];
+   const multiplier =
+      unit === 's'
+         ? 1000
+         : unit === 'm'
+           ? 60_000
+           : unit === 'h'
+             ? 3_600_000
+             : 86_400_000;
+   return amount * multiplier;
+}

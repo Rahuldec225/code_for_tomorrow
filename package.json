@@ -1,0 +1,47 @@
+{
+   "name": "chat-backend",
+   "version": "0.1.0",
+   "private": true,
+   "type": "module",
+   "main": "server.js",
+  
+   "scripts": {
+      "dev": "nodemon --watch src --ext ts --exec tsx src/server.ts",
+      "build": "prisma generate && tsc",
+      "start": "node dist/server.js",
+      "typecheck": "tsc --noEmit",
+      "db:generate": "prisma generate",
+      "db:migrate": "prisma migrate dev",
+      "db:deploy": "prisma migrate deploy",
+      "format": "prettier --write .",
+      "format:check": "prettier --check ."
+   },
+   "dependencies": {
+      "@prisma/adapter-pg": "^7.10.1",
+      "@prisma/client": "^7.10.1",
+      "bcrypt": "^6.0.0",
+      "cookie-parser": "^1.4.7",
+      "cors": "^2.8.6",
+      "dotenv": "^18.0.10",
+      "express": "^5.3.0",
+      "express-rate-limit": "^8.7.6",
+      "firebase-admin": "^14.6.0",
+      "helmet": "^9.0.0",
+      "jsonwebtoken": "^9.0.3",
+      "nodemailer": "^10.6.6",
+      "zod": "^4.6.7"
+   },
+   "devDependencies": {
+      "@types/bcrypt": "^6.0.0",
+      "@types/cookie-parser": "^1.4.10",
+      "@types/cors": "^2.8.19",
+      "@types/express": "^5.0.6",
+      "@types/jsonwebtoken": "^9.0.10",
+      "@types/node": "^22.20.8",
+      "@types/nodemailer": "^8.0.2",
+      "nodemon": "^3.1.14",
+      "prisma": "^7.10.1",
+      "tsx": "^4.23.15",
+      "typescript": "^5.9.3"
+   }
+}

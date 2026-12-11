@@ -1,0 +1,227 @@
+import { env } from '../../config/env.js';
+import { ApiError } from '../../utils/api-error.js';
+import { hashPassword, verifyPassword } from '../../utils/password.js';
+import {
+   createOpaqueToken,
+   createSessionId,
+   hashToken,
+} from '../../utils/token.js';
+import {
+   sendPasswordResetEmail,
+   sendVerificationEmail,
+} from '../../utils/email.js';
+import {
+   signAccessToken,
+   signRefreshToken,
+   tokenExpiry,
+   verifyRefreshToken,
+} from '../../utils/jwt.js';
+import { durationMilliseconds } from '../../utils/duration.js';
+import { authRepository } from './auth.repository.js';
+import type {
+   ChangePasswordInput,
+   EmailInput,
+   ForgotPasswordInput,
+   LoginInput,
+   RefreshInput,
+   RegisterInput,
+   ResetPasswordInput,
+   VerifyEmailInput,
+} from './auth.validation.js';
+
+const genericAuthMessage =
+   'If the account can receive this email, instructions will be sent shortly.';
+const dummyPasswordHash = hashPassword(createOpaqueToken());
+
+function toSession(userId: string, sessionId: string) {
+   const claims = { userId, sessionId };
+   const accessToken = signAccessToken(claims);
+   const refreshToken = signRefreshToken(claims);
+   return { accessToken, refreshToken, expiresAt: tokenExpiry(refreshToken) };
+}
+
+async function deliver(action: () => Promise<void>): Promise<void> {
+   try {
+      await action();
+   } catch {
+      throw new ApiError(
+         503,
+         'Email delivery is temporarily unavailable. Please try again.'
+      );
+   }
+}
+
+export const authService = {
+   async register(input: RegisterInput) {
+      if (await authRepository.findUserByEmail(input.email))
+         throw new ApiError(409, 'An account with this email already exists');
+      const rawToken = createOpaqueToken();
+      const passwordHash = await hashPassword(input.password);
+      const expiresAt = new Date(
+         Date.now() + durationMilliseconds(env.EMAIL_VERIFICATION_EXPIRES_IN)
+      );
+      const user = await authRepository.registerUser({
+         name: input.name,
+         email: input.email,
+         password: passwordHash,
+         tokenHash: hashToken(rawToken),
+         expiresAt,
+      });
+      await deliver(() =>
+         sendVerificationEmail(user.email, user.name, rawToken)
+      );
+      return {
+         id: user.id,
+         name: user.name,
+         email: user.email,
+         isEmailVerified: user.isEmailVerified,
+         createdAt: user.createdAt,
+      };
+   },
+
+   async verifyEmail(input: VerifyEmailInput) {
+      const consumed = await authRepository.consumeVerification(
+         hashToken(input.token)
+      );
+      if (!consumed)
+         throw new ApiError(400, 'Verification token is invalid or expired');
+   },
+
+   async resendVerification(input: EmailInput) {
+      const user = await authRepository.findUserByEmail(input.email);
+      if (user && !user.isEmailVerified) {
+         const rawToken = createOpaqueToken();
+         const expiresAt = new Date(
+            Date.now() + durationMilliseconds(env.EMAIL_VERIFICATION_EXPIRES_IN)
+         );
+         await authRepository.createVerification(
+            user.id,
+            hashToken(rawToken),
+            expiresAt
+         );
+         try {
+            await sendVerificationEmail(user.email, user.name, rawToken);
+         } catch {
+            /* Keep account existence private. */
+         }
+      }
+   },
+
+   async login(input: LoginInput) {
+      const user = await authRepository.findUserByEmail(input.email);
+      const passwordMatches = await verifyPassword(
+         input.password,
+         user?.password ?? (await dummyPasswordHash)
+      );
+      if (!user || !passwordMatches)
+         throw new ApiError(401, 'Email or password is incorrect');
+      if (!user.isEmailVerified)
+         throw new ApiError(403, 'Verify your email before logging in');
+      const sessionId = createSessionId();
+      const tokens = toSession(user.id, sessionId);
+      await authRepository.createSession({
+         userId: user.id,
+         sessionId,
+         refreshTokenHash: hashToken(tokens.refreshToken),
+         expiresAt: tokens.expiresAt,
+      });
+      return {
+         user: {
+            id: user.id,
+            name: user.name,
+            email: user.email,
+            isEmailVerified: user.isEmailVerified,
+            createdAt: user.createdAt,
+         },
+         ...tokens,
+      };
+   },
+
+   async refresh(input: RefreshInput, cookieToken?: string) {
+      const token = cookieToken ?? input.token;
+      if (!token) throw new ApiError(401, 'Refresh token is required');
+      let claims;
+      try {
+         claims = verifyRefreshToken(token);
+      } catch {
+         throw new ApiError(401, 'Refresh token is invalid or expired');
+      }
+      const next = toSession(claims.userId, claims.sessionId);
+      const result = await authRepository.rotateSessionSafely(
+         claims.sessionId,
+         claims.userId,
+         hashToken(token),
+         hashToken(next.refreshToken),
+         next.expiresAt
+      );
+      if (result === 'reused')
+         throw new ApiError(
+            401,
+            'Refresh token reuse detected; this session has been revoked'
+         );
+      if (result !== 'rotated')
+         throw new ApiError(401, 'Refresh session is invalid or expired');
+      return next;
+   },
+
+   async me(userId: string) {
+      const user = await authRepository.findUserById(userId);
+      if (!user) throw new ApiError(404, 'User not found');
+      return user;
+   },
+
+   async logout(refreshToken?: string) {
+      if (!refreshToken) return;
+      let claims;
+      try {
+         claims = verifyRefreshToken(refreshToken);
+      } catch {
+         // Logout remains idempotent for missing, expired, or malformed cookies.
+         return;
+      }
+      await authRepository.revokeSession(claims.sessionId, claims.userId);
+   },
+
+   async forgotPassword(input: ForgotPasswordInput) {
+      const user = await authRepository.findUserByEmail(input.email);
+      if (user) {
+         const rawToken = createOpaqueToken();
+         const expiresAt = new Date(
+            Date.now() + durationMilliseconds(env.PASSWORD_RESET_EXPIRES_IN)
+         );
+         await authRepository.createResetToken(
+            user.id,
+            hashToken(rawToken),
+            expiresAt
+         );
+         try {
+            await sendPasswordResetEmail(user.email, user.name, rawToken);
+         } catch {
+            /* Do not reveal account existence or mail state. */
+         }
+      }
+      return genericAuthMessage;
+   },
+
+   async resetPassword(input: ResetPasswordInput) {
+      const changed = await authRepository.consumePasswordReset(
+         hashToken(input.token),
+         await hashPassword(input.newPassword)
+      );
+      if (!changed)
+         throw new ApiError(400, 'Password reset token is invalid or expired');
+   },
+
+   async changePassword(userId: string, input: ChangePasswordInput) {
+      const user = await authRepository.findUserCredentials(userId);
+      if (
+         !user ||
+         !(await verifyPassword(input.currentPassword, user.password))
+      )
+         throw new ApiError(400, 'Current password is incorrect');
+      await authRepository.changePasswordAndRevoke(
+         userId,
+         await hashPassword(input.newPassword)
+      );
+   },
+};
