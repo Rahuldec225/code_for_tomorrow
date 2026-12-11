@@ -33,6 +33,27 @@ const genericAuthMessage =
    'If the account can receive this email, instructions will be sent shortly.';
 const dummyPasswordHash = hashPassword(createOpaqueToken());
 
+function logEmailFailure(context: string, error: unknown): void {
+   if (error && typeof error === 'object') {
+      const details = error as {
+         message?: unknown;
+         code?: unknown;
+         command?: unknown;
+         responseCode?: unknown;
+         response?: unknown;
+      };
+      console.error(context, {
+         message: details.message,
+         code: details.code,
+         command: details.command,
+         responseCode: details.responseCode,
+         response: details.response,
+      });
+      return;
+   }
+   console.error(context, String(error));
+}
+
 function toSession(userId: string, sessionId: string) {
    const claims = { userId, sessionId };
    const accessToken = signAccessToken(claims);
@@ -43,11 +64,8 @@ function toSession(userId: string, sessionId: string) {
 async function deliver(action: () => Promise<void>): Promise<void> {
    try {
       await action();
-   } catch {
-      throw new ApiError(
-         503,
-         'Email delivery is temporarily unavailable. Please try again.'
-      );
+   } catch (error) {
+      logEmailFailure('Registration verification email failed:', error);
    }
 }
 
@@ -57,11 +75,15 @@ export const authService = {
    async register(input: RegisterInput) {
       if (await authRepository.findUserByEmail(input.email))
          throw new ApiError(409, 'An account with this email already exists');
+      
       const rawToken = createOpaqueToken();
+
       const passwordHash = await hashPassword(input.password);
+
       const expiresAt = new Date(
          Date.now() + durationMilliseconds(env.EMAIL_VERIFICATION_EXPIRES_IN)
       );
+
       const user = await authRepository.registerUser({
          name: input.name,
          email: input.email,
@@ -69,15 +91,16 @@ export const authService = {
          tokenHash: hashToken(rawToken),
          expiresAt,
       });
-      await deliver(() =>
-         sendVerificationEmail(user.email, user.name, rawToken)
-      );
+      // await deliver(() =>
+      //    sendVerificationEmail(user.email, user.name, rawToken)
+      // );
       return {
          id: user.id,
          name: user.name,
          email: user.email,
          isEmailVerified: user.isEmailVerified,
          createdAt: user.createdAt,
+         token: rawToken,
       };
    },
 
@@ -91,7 +114,7 @@ export const authService = {
          throw new ApiError(400, 'Verification token is invalid or expired');
    },
 
-   // 3. Resend verification instructions without exposing account details.
+   // 3. Create a fresh verification token and try sending it by email.
    async resendVerification(input: EmailInput) {
       const user = await authRepository.findUserByEmail(input.email);
       if (user && !user.isEmailVerified) {
@@ -106,10 +129,12 @@ export const authService = {
          );
          try {
             await sendVerificationEmail(user.email, user.name, rawToken);
-         } catch {
-            /* Keep account existence private. */
+         } catch (error) {
+            logEmailFailure('Verification email resend failed:', error);
          }
+         return { token: rawToken };
       }
+      return { token: null };
    },
 
    // 4. Check credentials, require a verified email, and create a session.
@@ -206,7 +231,8 @@ export const authService = {
          );
          try {
             await sendPasswordResetEmail(user.email, user.name, rawToken);
-         } catch {
+         } catch (error) {
+            logEmailFailure('Password reset email failed:', error);
             /* Do not reveal account existence or mail state. */
          }
       }

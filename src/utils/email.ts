@@ -8,7 +8,7 @@ export async function sendVerificationEmail(
 ): Promise<void> {
    const link = `${env.CLIENT_URL}/verify-email?token=${encodeURIComponent(token)}`;
    await mailer.sendMail({
-      from: env.EMAIL_FROM,
+      from: 'hello@demomailtrap.co',
       to: email,
       subject: 'Verify your email address',
       text: `Hi ${name}, verify your email address using this link: ${link}`,

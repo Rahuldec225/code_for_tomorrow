@@ -24,6 +24,8 @@ function toApiError(error: unknown): ApiError {
          return new ApiError(409, 'Related record constraint failed');
       if (error.code === 'P2024')
          return new ApiError(503, 'Database is temporarily unavailable');
+      if (error.code === 'P2028')
+         return new ApiError(503, 'Database is busy. Please try again shortly.');
    }
    if (
       typeof error === 'object' &&

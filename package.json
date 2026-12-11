@@ -4,7 +4,6 @@
    "private": true,
    "type": "module",
    "main": "server.js",
-  
    "scripts": {
       "dev": "nodemon --watch src --ext ts --exec tsx src/server.ts",
       "build": "prisma generate && tsc",
@@ -28,6 +27,7 @@
       "firebase-admin": "^14.6.0",
       "helmet": "^9.0.0",
       "jsonwebtoken": "^9.0.3",
+      "mailgen": "^2.0.38",
       "nodemailer": "^10.6.6",
       "zod": "^4.6.7"
    },

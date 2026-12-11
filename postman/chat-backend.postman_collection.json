@@ -9,7 +9,7 @@
       { "key": "email", "value": "rahul@example.com" },
       { "key": "password", "value": "StrongPassword@123" },
       { "key": "newPassword", "value": "NewStrongPassword@123" },
-      { "key": "verificationToken", "value": "paste-token-from-email" },
+      { "key": "verificationToken", "value": "paste-token-from-register-or-resend-response" },
       { "key": "resetToken", "value": "paste-token-from-email" },
       { "key": "otherUserId", "value": "00000000-0000-4000-8000-000000000002" },
       { "key": "chatId", "value": "paste-chat-id" },

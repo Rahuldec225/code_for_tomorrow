@@ -27,7 +27,7 @@ export const createOrGet: RequestHandler = asyncHandler(async (req, res) => {
       userId(req),
       req.body as CreateChatInput
    );
-   ApiResponse(res, 'Chat fetched successfully', data, 200);
+   ApiResponse(200, 'Chat fetched successfully', data, res);
 });
 
 // 2. Save a message and return its ID for safe retries.
@@ -49,7 +49,7 @@ export const sendMessage: RequestHandler = asyncHandler(async (req, res) => {
       req.body as SendMessageInput,
       idempotencyKey
    );
-   ApiResponse(res, 'Message sent successfully', message, 201);
+   ApiResponse(201, 'Message sent successfully', message, res);
 });
 
 // 3. Return a page of messages from this chat.
@@ -60,7 +60,7 @@ export const getMessages: RequestHandler = asyncHandler(async (req, res) => {
       (req.params as unknown as ChatParams).chatId,
       query
    );
-   ApiResponse(res, 'Messages fetched successfully', data);
+   ApiResponse(200, 'Messages fetched successfully', data, res);
 });
 
 // 4. Mark a chat message as read by the signed-in user.
@@ -71,7 +71,7 @@ export const markRead: RequestHandler = asyncHandler(async (req, res) => {
       params.chatId,
       params.messageId
    );
-   ApiResponse(res, 'Message marked as read', data);
+   ApiResponse(200, 'Message marked as read', data, res);
 });
 
 // 5. Save where the user last viewed the chat.
@@ -81,15 +81,16 @@ export const updateLastSeen: RequestHandler = asyncHandler(async (req, res) => {
       (req.params as unknown as ChatParams).chatId,
       req.body as LastSeenInput
    );
-   ApiResponse(res, 'Last-seen position updated', data);
+   ApiResponse(200, 'Last-seen position updated', data, res);
 });
 
 // 6. Return the signed-in user's chats, with an optional page cursor.
 export const listChats: RequestHandler = asyncHandler(async (req, res) => {
    const query = listChatsQuerySchema.parse(req.query) as ListChatsQuery;
    ApiResponse(
-      res,
+      200,
       'Chats fetched successfully',
-      await chatService.listChats(userId(req), query)
+      await chatService.listChats(userId(req), query),
+      res
    );
 });

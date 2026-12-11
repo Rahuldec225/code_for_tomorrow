@@ -1,10 +1,10 @@
 import type { Response } from 'express';
 
 function ApiResponse<T>(
-   res: Response,
+   status: number,
    message: string,
    data: T,
-   status = 200
+   res: Response
 ): void {
    res.status(status).json({
       success: true,
@@ -13,4 +13,4 @@ function ApiResponse<T>(
    });
 }
 
-export {ApiResponse}
+export { ApiResponse };

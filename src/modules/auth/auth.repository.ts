@@ -53,22 +53,23 @@ export const authRepository = {
          create: { userId, tokenHash, expiresAt },
          update: { tokenHash, expiresAt, createdAt: new Date() },
       }),
-   consumeVerification: (tokenHash: string) =>
-      prisma.$transaction(async (tx) => {
-         const token = await tx.emailVerificationToken.findUnique({
-            where: { tokenHash },
-         });
-         if (!token || token.expiresAt <= new Date()) return false;
-         const consumed = await tx.emailVerificationToken.deleteMany({
-            where: { id: token.id, expiresAt: { gt: new Date() } },
-         });
-         if (consumed.count !== 1) return false;
-         await tx.user.update({
-            where: { id: token.userId },
-            data: { isEmailVerified: true },
-         });
-         return true;
-      }),
+   consumeVerification: async (tokenHash: string) => {
+      const updatedUsers = await prisma.$queryRaw<Array<{ id: string }>>`
+         WITH consumed AS (
+            DELETE FROM "EmailVerificationToken"
+            WHERE "tokenHash" = ${tokenHash}
+              AND "expiresAt" > NOW()
+            RETURNING "userId"
+         )
+         UPDATE "User" AS user_record
+         SET "isEmailVerified" = TRUE,
+             "updatedAt" = NOW()
+         FROM consumed
+         WHERE user_record."id" = consumed."userId"
+         RETURNING user_record."id"
+      `;
+      return updatedUsers.length === 1;
+   },
    createSession: (data: {
       userId: string;
       sessionId: string;
