@@ -52,6 +52,8 @@ async function deliver(action: () => Promise<void>): Promise<void> {
 }
 
 export const authService = {
+
+   // 1. Create the account and send its email verification link.
    async register(input: RegisterInput) {
       if (await authRepository.findUserByEmail(input.email))
          throw new ApiError(409, 'An account with this email already exists');
@@ -79,6 +81,8 @@ export const authService = {
       };
    },
 
+
+   // 2. Mark the account as verified when its email token is valid.
    async verifyEmail(input: VerifyEmailInput) {
       const consumed = await authRepository.consumeVerification(
          hashToken(input.token)
@@ -87,6 +91,7 @@ export const authService = {
          throw new ApiError(400, 'Verification token is invalid or expired');
    },
 
+   // 3. Resend verification instructions without exposing account details.
    async resendVerification(input: EmailInput) {
       const user = await authRepository.findUserByEmail(input.email);
       if (user && !user.isEmailVerified) {
@@ -107,6 +112,7 @@ export const authService = {
       }
    },
 
+   // 4. Check credentials, require a verified email, and create a session.
    async login(input: LoginInput) {
       const user = await authRepository.findUserByEmail(input.email);
       const passwordMatches = await verifyPassword(
@@ -137,6 +143,7 @@ export const authService = {
       };
    },
 
+   // 5. Validate and rotate the refresh token for this session.
    async refresh(input: RefreshInput, cookieToken?: string) {
       const token = cookieToken ?? input.token;
       if (!token) throw new ApiError(401, 'Refresh token is required');
@@ -164,12 +171,14 @@ export const authService = {
       return next;
    },
 
+   // 6. Look up the profile shown to the signed-in user.
    async me(userId: string) {
       const user = await authRepository.findUserById(userId);
       if (!user) throw new ApiError(404, 'User not found');
       return user;
    },
 
+   // 7. Revoke the session when a usable refresh token is present.
    async logout(refreshToken?: string) {
       if (!refreshToken) return;
       let claims;
@@ -182,6 +191,7 @@ export const authService = {
       await authRepository.revokeSession(claims.sessionId, claims.userId);
    },
 
+   // 8. Create a reset token and send instructions without revealing account state.
    async forgotPassword(input: ForgotPasswordInput) {
       const user = await authRepository.findUserByEmail(input.email);
       if (user) {
@@ -203,6 +213,7 @@ export const authService = {
       return genericAuthMessage;
    },
 
+   // 9. Set the new password and consume the one-time reset token.
    async resetPassword(input: ResetPasswordInput) {
       const changed = await authRepository.consumePasswordReset(
          hashToken(input.token),
@@ -212,6 +223,7 @@ export const authService = {
          throw new ApiError(400, 'Password reset token is invalid or expired');
    },
 
+   // 10. Check the current password, then update it and revoke sessions.
    async changePassword(userId: string, input: ChangePasswordInput) {
       const user = await authRepository.findUserCredentials(userId);
       if (

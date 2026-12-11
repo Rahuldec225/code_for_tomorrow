@@ -16,6 +16,7 @@ async function assertMember(chatId: string, userId: string): Promise<void> {
 }
 
 export const chatService = {
+   // 1. Reuse a direct chat with this user, or create it if needed.
    async createOrGet(userId: string, input: CreateChatInput) {
       if (userId.toLowerCase() === input.userBId.toLowerCase())
          throw new ApiError(400, 'You cannot create a chat with yourself');
@@ -36,6 +37,7 @@ export const chatService = {
       };
    },
 
+   // 2. Store the message and sync its latest activity to the chat record.
    async sendMessage(
       userId: string,
       chatId: string,
@@ -71,11 +73,13 @@ export const chatService = {
       return message;
    },
 
+   // 3. Check membership before returning messages for a chat.
    async getMessages(userId: string, chatId: string, query: MessagesQuery) {
       await assertMember(chatId, userId);
       return messageRepository.getMessages(chatId, query.limit, query.cursor);
    },
 
+   // 4. Record that this member has read the selected message.
    async markRead(userId: string, chatId: string, messageId: string) {
       await assertMember(chatId, userId);
       const result = await messageRepository.markRead(
@@ -86,11 +90,13 @@ export const chatService = {
       return { messageId: result.messageId, userId: result.userId };
    },
 
+   // 5. Update the member's last-seen position in the chat.
    async updateLastSeen(userId: string, chatId: string, input: LastSeenInput) {
       await assertMember(chatId, userId);
       return messageRepository.updateLastSeen(chatId, input.messageId, userId);
    },
 
+   // 6. Return this member's chats and the next page cursor, if any.
    async listChats(userId: string, query: ListChatsQuery) {
       if (
          query.cursor &&
@@ -121,6 +127,7 @@ export const chatService = {
       };
    },
 
+   // Retry chat activity updates left pending after a message was saved.
    async reconcilePendingMessages() {
       let afterId: string | undefined;
       while (true) {

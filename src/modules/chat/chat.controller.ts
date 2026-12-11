@@ -21,6 +21,7 @@ function userId(req: Parameters<RequestHandler>[0]): string {
    return req.auth.userId;
 }
 
+// 1. Find the existing direct chat or create one with the requested user.
 export const createOrGet: RequestHandler = asyncHandler(async (req, res) => {
    const data = await chatService.createOrGet(
       userId(req),
@@ -29,6 +30,7 @@ export const createOrGet: RequestHandler = asyncHandler(async (req, res) => {
    ApiResponse(res, 'Chat fetched successfully', data, 200);
 });
 
+// 2. Save a message and return its ID for safe retries.
 export const sendMessage: RequestHandler = asyncHandler(async (req, res) => {
    const key = req.get('Idempotency-Key');
    if (
@@ -50,6 +52,7 @@ export const sendMessage: RequestHandler = asyncHandler(async (req, res) => {
    ApiResponse(res, 'Message sent successfully', message, 201);
 });
 
+// 3. Return a page of messages from this chat.
 export const getMessages: RequestHandler = asyncHandler(async (req, res) => {
    const query = messagesQuerySchema.parse(req.query) as MessagesQuery;
    const data = await chatService.getMessages(
@@ -60,6 +63,7 @@ export const getMessages: RequestHandler = asyncHandler(async (req, res) => {
    ApiResponse(res, 'Messages fetched successfully', data);
 });
 
+// 4. Mark a chat message as read by the signed-in user.
 export const markRead: RequestHandler = asyncHandler(async (req, res) => {
    const params = req.params as unknown as MessageParams;
    const data = await chatService.markRead(
@@ -70,6 +74,7 @@ export const markRead: RequestHandler = asyncHandler(async (req, res) => {
    ApiResponse(res, 'Message marked as read', data);
 });
 
+// 5. Save where the user last viewed the chat.
 export const updateLastSeen: RequestHandler = asyncHandler(async (req, res) => {
    const data = await chatService.updateLastSeen(
       userId(req),
@@ -79,6 +84,7 @@ export const updateLastSeen: RequestHandler = asyncHandler(async (req, res) => {
    ApiResponse(res, 'Last-seen position updated', data);
 });
 
+// 6. Return the signed-in user's chats, with an optional page cursor.
 export const listChats: RequestHandler = asyncHandler(async (req, res) => {
    const query = listChatsQuerySchema.parse(req.query) as ListChatsQuery;
    ApiResponse(
