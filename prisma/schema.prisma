@@ -12,6 +12,11 @@ enum ChatType {
   GROUP
 }
 
+enum ChatMemberRole {
+  ADMIN
+  MEMBER
+}
+
 model User {
   id                String   @id @default(uuid()) @db.Uuid
   name              String
@@ -61,6 +66,7 @@ model PasswordResetToken {
 model Chat {
   id                 String    @id @default(uuid()) @db.Uuid
   type               ChatType  @default(DIRECT)
+  name               String?
   directKey          String?   @unique
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
@@ -77,6 +83,7 @@ model ChatMember {
   chatId   String   @db.Uuid
   userId   String   @db.Uuid
   joinedAt DateTime @default(now())
+  role     ChatMemberRole @default(MEMBER)
   chat     Chat     @relation(fields: [chatId], references: [id], onDelete: Cascade)
   user     User     @relation(fields: [userId], references: [id], onDelete: Restrict)
 

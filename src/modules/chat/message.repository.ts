@@ -76,6 +76,22 @@ function encodeCursor(message: Message): string {
 }
 
 export const messageRepository = {
+   async deleteChatData(chatId: string) {
+      const pendingCollection = firestore.collection('pendingSync');
+      while (true) {
+         const pending = await pendingCollection
+            .where('chatId', '==', chatId)
+            .limit(500)
+            .get();
+         if (pending.empty) break;
+         const batch = firestore.batch();
+         for (const document of pending.docs) batch.delete(document.ref);
+         await batch.commit();
+         if (pending.size < 500) break;
+      }
+      await firestore.recursiveDelete(firestore.collection('chats').doc(chatId));
+   },
+
    async writeMessage(input: {
       chatId: string;
       messageId: string;

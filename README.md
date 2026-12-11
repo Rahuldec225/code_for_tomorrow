@@ -1,14 +1,56 @@
 # Chat Backend
 
-A Node.js 22+, TypeScript, Express 5 backend for cookie-based authentication and one-to-one chat. PostgreSQL is the source of truth for accounts, sessions, chats, and memberships. Firestore stores message and presence data. API requests use a consistent JSON response format.
+Backend for a chat app with direct and group chats. Built with Node.js, TypeScript and Express 5.
 
-## Architecture
+I split the data between two databases. Users, sessions, chats and memberships are in PostgreSQL (via Prisma 7). Messages, read receipts and last-seen positions are in Firestore.
 
-Routes apply authentication, rate limits, and Zod validation. Controllers translate HTTP input and output. Services implement business rules and coordinate repositories. Prisma repositories own PostgreSQL queries; the message repository owns Firestore reads and writes. The API never accepts a sender or authenticated user ID from the client.
+## Setup
 
-Prisma ORM 7 uses `prisma.config.ts` for CLI configuration and `@prisma/adapter-pg` for the runtime PostgreSQL connection. PostgreSQL contains `User`, `AuthToken`, `EmailVerificationToken`, `PasswordResetToken`, `Chat`, and `ChatMember`. A sorted UUID pair forms a unique direct-chat key. Each chat membership is unique by `(chatId, userId)`.
+You'll need Node 22+, PostgreSQL, a Firebase project with Firestore enabled, and SMTP credentials for the auth emails.
 
-Firestore contains:
+```sh
+npm ci
+cp .env.example .env   # fill in the values
+npm run db:deploy
+npm run db:generate
+npm run dev
+```
+
+Other scripts: `npm run typecheck`, `npm run build`, `npm start`. For schema changes, use `npm run db:migrate -- --name your_change`.
+
+`GET /health` tells you the process is up.
+
+### Environment variables
+
+- `NODE_ENV`, `PORT` (defaults to 4000)
+- `CLIENT_URL`: frontend origin, with scheme and port. Used for CORS.
+- `DATABASE_URL`: e.g. `postgresql://chat_user:chat_password@localhost:5432/chat?schema=public`
+- `ACCESS_TOKEN_SECRET`, `REFRESH_TOKEN_SECRET`: two different random strings, 32+ characters
+- `ACCESS_TOKEN_EXPIRES_IN` (like `15m`), `REFRESH_TOKEN_EXPIRES_IN` (like `7d`)
+- `EMAIL_VERIFICATION_EXPIRES_IN` (like `24h`), `PASSWORD_RESET_EXPIRES_IN` (like `30m`)
+- `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USER`, `EMAIL_PASSWORD`, `EMAIL_FROM`
+- `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY` (write line breaks as `\n`)
+- `COOKIE_DOMAIN`: optional, leave empty on localhost
+
+Don't commit `.env` or the service account file.
+
+The backend uses Firebase Admin, which skips security rules. If you ever let a client talk to Firestore directly, deploy the rules first with `firebase deploy --only firestore:rules`.
+
+## How it's organised
+
+```text
+src/config/        env, Postgres, Firebase, SMTP
+src/modules/auth/  authentication
+src/modules/chat/  chats, groups, messages
+src/modules/user/  user list and chat list
+src/middlewares/   auth, validation, origin check, errors
+src/utils/         JWT, cookies, passwords, responses
+prisma/            schema and migrations
+```
+
+Requests go route → controller → service → repository.
+
+Firestore layout:
 
 ```text
 chats/{chatId}/messages/{messageId}
@@ -17,145 +59,76 @@ chats/{chatId}/lastSeen/{userId}
 pendingSync/{messageId}
 ```
 
-Messages never go into PostgreSQL. A Firestore pending-sync marker is written with each message. PostgreSQL chat activity is updated afterward; a retry worker reconciles markers left behind by a failure. For reliable client retries, send a UUID `Idempotency-Key` and reuse it for that same logical message.
+## Decisions worth explaining
 
-## Requirements and installation
+**User IDs come from the token.** The API never takes a sender ID from the request, so nobody can send or read as someone else.
 
-- Node.js 22 or newer and npm
-- PostgreSQL database
-- Firebase project with Firestore enabled
-- SMTP account for verification and password reset emails
+**No duplicate direct chats.** The two user IDs are sorted into a unique key, so simultaneous requests end up with the same chat.
 
-```sh
-npm ci
-```
+**Writing to two databases.** A message is saved to Firestore first, then the chat preview is updated in Postgres. A `pendingSync` marker is written along with the message, and a worker retries any that are left over. Send an `Idempotency-Key` header (UUID) and reuse it on retry to avoid duplicate messages.
 
-Copy `.env.example` to `.env`, then replace all placeholders. Keep `.env` and Firebase service-account files private; they are ignored by Git. Use two distinct random token secrets of at least 32 characters. Never put Firebase credentials in a frontend app.
+**Last seen only moves forward**, so a late request can't push it back.
 
-Create the database and set `DATABASE_URL`, for example:
+## API
 
-```text
-postgresql://chat_user:chat_password@localhost:5432/chat?schema=public
-```
+Responses look like `{ "success": true, "message": "...", "data": {} }`. Errors have `success: false`, a `message` and, for validation, an `errors` array of `{ field, message }`.
 
-In Firebase Console, enable Firestore and create a service account. Set `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, and `FIREBASE_PRIVATE_KEY`. In `.env`, represent private-key line breaks using `\n`. Configure SMTP values from your email provider. `CLIENT_URL` must be the frontend origin, including scheme and port. The current Firestore queries use automatic single-field indexes; add a composite index if a future query requires one.
+### Auth
 
-Apply the committed initial migration and generate the Prisma client:
+Login sets HTTP-only `access_token` and `refresh_token` cookies, so browser requests need `credentials: "include"`. In production they are `Secure` with `SameSite=None` (use HTTPS). Unsafe browser requests are only accepted from `CLIENT_URL`.
 
-```sh
-npm run db:deploy
-npm run db:generate
-```
+Passwords need 8+ characters with upper case, lower case, a number and a symbol (bcrypt limit: 72 bytes).
 
-For local schema changes, create a migration with `npm run db:migrate -- --name descriptive_name`. Deploy Firestore rules and the checked-in index using Firebase CLI if the project uses client access to Firestore; this backend uses Firebase Admin, which bypasses client security rules:
+All paths start with `/api/auth`.
 
-```sh
-firebase deploy --only firestore:rules
-```
+| Endpoint | Body | Notes |
+| --- | --- | --- |
+| `POST /register` | name, email, password | Returns the profile and verification token, and tries to email it |
+| `POST /verify-email` | token | One-time use |
+| `POST /resend-verification-email` | email | Returns a token if the account is unverified, else `null` |
+| `POST /login` | email, password | Sets cookies |
+| `POST /refresh-token` | token (non-browser only) | Rotates the session. Reusing an old token revokes it |
+| `GET /me` | | Current user |
+| `POST /logout` | | Safe to call twice |
+| `POST /forgot-password` | email | Same reply whether or not the account exists |
+| `POST /reset-password` | token, newPassword | Logs out all sessions |
+| `POST /create-new-password` | currentPassword, newPassword | Needs login. Logs out all sessions |
 
-Run and build:
+### Chats and messages
 
-```sh
-npm run dev
-npm run typecheck
-npm run build
-npm start
-```
+Login required. All paths start with `/api`.
 
-The server checks PostgreSQL during startup and initializes Firebase Admin. `GET /health` returns a basic process health response.
+| Endpoint | Body | Notes |
+| --- | --- | --- |
+| `POST /chat/create` | userBId | Returns the existing chat if there is one |
+| `POST /chat/:chatId/message/send` | text | |
+| `GET /chat/:chatId/messages` | | `limit` (max 100, default 50), `cursor`. Oldest first |
+| `POST /chat/:chatId/message/:messageId/read` | | Not allowed on your own messages |
+| `POST /chat/:chatId/lastseen` | messageId | |
+| `GET /user/chats` | | `limit`, `cursor` |
+| `GET /user/all` | | All users |
+| `GET /user/count` | | Number of users |
 
-## Environment variables
+### Groups
 
-| Variable                                                               | Purpose                                                               |
-| ---------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| `NODE_ENV`                                                             | `development` or `production`                                         |
-| `PORT`                                                                 | HTTP port (default `4000`)                                            |
-| `CLIENT_URL`                                                           | Allowed frontend origin; CORS credentials are enabled for this origin |
-| `DATABASE_URL`                                                         | PostgreSQL connection string used by Prisma 7                         |
-| `ACCESS_TOKEN_SECRET`                                                  | HS256 access-token signing secret, minimum 32 characters              |
-| `ACCESS_TOKEN_EXPIRES_IN`                                              | Access lifetime such as `15m`                                         |
-| `REFRESH_TOKEN_SECRET`                                                 | Separate HS256 refresh-token signing secret, minimum 32 characters    |
-| `REFRESH_TOKEN_EXPIRES_IN`                                             | Refresh lifetime such as `7d`                                         |
-| `EMAIL_VERIFICATION_EXPIRES_IN`                                        | Verification token lifetime such as `24h`                             |
-| `PASSWORD_RESET_EXPIRES_IN`                                            | Reset token lifetime such as `30m`                                    |
-| `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USER`, `EMAIL_PASSWORD`             | SMTP connection details                                               |
-| `EMAIL_FROM`                                                           | Sender name and address                                               |
-| `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY` | Firebase Admin service-account fields                                 |
-| `COOKIE_DOMAIN`                                                        | Optional cookie domain; leave empty for localhost                     |
+All paths start with `/api/chat/groups`. Messaging uses the same endpoints as direct chats.
 
-## Response format
+| Endpoint | Body | Notes |
+| --- | --- | --- |
+| `GET /` | | Your groups, paginated |
+| `POST /` | name, memberIds | You become admin |
+| `GET /:chatId` | | Details and members |
+| `PATCH /:chatId` | name | Admin only |
+| `DELETE /:chatId` | | Admin only. Removes messages too |
+| `GET /:chatId/members` | | |
+| `POST /:chatId/members` | userIds | Admin only |
+| `PATCH /:chatId/members/:userId` | role (`ADMIN` or `MEMBER`) | Admin only |
+| `DELETE /:chatId/members/:userId` | | Admin removes, or you leave. One admin must remain |
 
-Success:
+## Known gaps
 
-```json
-{ "success": true, "message": "Operation successful", "data": {} }
-```
-
-Error:
-
-```json
-{
-   "success": false,
-   "message": "Validation failed",
-   "errors": [{ "field": "email", "message": "Invalid email address" }]
-}
-```
-
-Known validation, auth, authorization, not-found, conflict, and service-availability errors use appropriate HTTP status codes. Unexpected errors return a generic 500 without a stack trace or database details.
-
-## Authentication API
-
-The browser flow uses HTTP-only `access_token` and `refresh_token` cookies. Tokens are not included in JSON. Cookies are `Secure` in production, use `SameSite=None` in production and `Lax` in development, and honor `COOKIE_DOMAIN`. Access cookies use `/api`; refresh cookies use `/api/auth`. Browser clients must use credentials (for example, `credentials: "include"`). In production, use HTTPS. Unsafe browser requests are restricted to `CLIENT_URL` by Origin middleware.
-
-All request bodies are JSON. Passwords must be at least 8 characters and include lower and uppercase letters, a number, and a symbol; bcrypt inputs are limited to 72 UTF-8 bytes.
-
-| Method and path                            | Auth                                                        | Request                                                                               | Success                                                                                        |
-| ------------------------------------------ | ----------------------------------------------------------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `POST /api/auth/register`                  | No                                                          | `{ "name": "Rahul", "email": "rahul@example.com", "password": "StrongPassword@123" }` | `201`, user profile and verification token; also attempts to send verification email            |
-| `POST /api/auth/verify-email`              | No                                                          | `{ "token": "email-token" }`                                                          | Marks email verified; one-use token                                                            |
-| `POST /api/auth/resend-verification-email` | No                                                          | `{ "email": "rahul@example.com" }`                                                    | Returns a verification token when the account exists and is unverified; otherwise `null`       |
-| `POST /api/auth/login`                     | No                                                          | `{ "email": "rahul@example.com", "password": "StrongPassword@123" }`                  | User profile and auth cookies                                                                  |
-| `POST /api/auth/refresh-token`             | Refresh cookie; optional body token for non-browser clients | `{}` or `{ "token": "refresh-jwt" }`                                                  | Rotates session; browser flow gets cookies, body-token flow also gets the rotated pair in JSON |
-| `GET /api/auth/me`                         | Access cookie                                               | None                                                                                  | Current user profile                                                                           |
-| `POST /api/auth/logout`                    | No                                                          | None                                                                                  | Revokes refresh session if present and clears cookies; safe to repeat                          |
-| `POST /api/auth/forgot-password`           | No                                                          | `{ "email": "rahul@example.com" }`                                                    | Generic response whether or not account exists                                                 |
-| `POST /api/auth/reset-password`            | No                                                          | `{ "token": "reset-token", "newPassword": "NewStrongPassword@123" }`                  | Resets password and revokes all sessions                                                       |
-| `POST /api/auth/create-new-password`       | Access cookie                                               | `{ "currentPassword": "OldPassword@123", "newPassword": "NewPassword@123" }`          | Changes password, revokes sessions, clears cookies                                             |
-
-Registration and reset tokens are cryptographically random; PostgreSQL stores only SHA-256 hashes. Refresh-token rotation uses a conditional database update. A previously rotated token presented again revokes the active session. Protected requests also check that the session remains active in PostgreSQL.
-
-## Chat API
-
-Every chat endpoint requires the `access_token` cookie. Membership is checked before Firestore access; caller-supplied sender IDs and user IDs are ignored.
-
-| Method and path                                   | Request                                                        | Success                                                                |
-| ------------------------------------------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `POST /api/chat/create`                           | `{ "userBId": "uuid" }`                                        | Creates or returns a direct chat and members                           |
-| `POST /api/chat/:chatId/message/send`             | `{ "text": "Hello" }`; optional `Idempotency-Key: uuid` header | Message from Firestore; response also includes the idempotency header  |
-| `GET /api/chat/:chatId/messages?limit=50&cursor=` | `limit` 1–100, default 50; opaque Firestore cursor             | Chronological page and `nextCursor`                                    |
-| `POST /api/chat/:chatId/message/:messageId/read`  | None                                                           | Idempotently writes a read receipt; own messages cannot be marked read |
-| `POST /api/chat/:chatId/lastseen`                 | `{ "messageId": "message-id" }`                                | Updates the caller's last-seen point only if it moves forward          |
-| `GET /api/user/count`                             | Access cookie                                               | Total number of user accounts                                          |
-| `GET /api/user/all`                               | Access cookie                                               | All user profiles and their total count                               |
-| `GET /api/user/chats?limit=50&cursor=`            | `limit` 1–100, default 50; chat UUID cursor                    | Caller’s chats, member profiles, latest activity, and next cursor      |
-
-Messages have `id`, `chatId`, `senderId`, `text`, `createdAt`, `updatedAt`, `edited`, and `deleted`. Read receipts use deterministic `{messageId}_{userId}` IDs. Firestore timestamps are server generated. Sending a message writes Firestore first and PostgreSQL preview second; the retry marker and periodic reconciler handle cross-database partial failure.
-
-## Manual Postman flow
-
-Import [`postman/chat-backend.postman_collection.json`](postman/chat-backend.postman_collection.json). Set `baseUrl`, then register two users, verify both using their email links, and log in. Postman’s cookie jar carries the HTTP-only cookies. Create a chat using the other user’s ID, send messages, and use the returned IDs to test pagination, read receipts, and last-seen. The collection includes all auth and chat endpoints and intentionally has no automated test scripts.
-
-To exercise auth errors, try duplicate registration, an invalid verification token, wrong password, login before verification, and reusing an old refresh token after rotation. To exercise authorization, log in as a non-member and request a chat’s messages. To exercise pagination, send more than `limit` messages and pass the returned `nextCursor` as `cursor`.
-
-## Project layout
-
-```text
-src/config/       Environment, PostgreSQL, Firebase, SMTP
-src/modules/auth/ Authentication routes, controller, service, repository, validation
-src/modules/chat/ Chat and message routes, controller, service, repositories, validation
-src/modules/user/ User chat-list route
-src/middlewares/  Authentication, validation, rate limits, origin and error handling
-src/utils/        JWT, cookies, passwords, tokens, responses, errors
-prisma/           Prisma 7 schema and SQL migrations
-postman/          Manual API collection
-```
+- No real-time delivery yet; clients have to fetch.
+- Read receipts are saved but not returned with messages.
+- No message edit or delete.
+- Verification tokens are returned in API responses. That's handy for testing, but it has to go before production since it bypasses email ownership.
+- Two admins leaving at the same moment could leave a group without one.

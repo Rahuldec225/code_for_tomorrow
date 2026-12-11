@@ -1,0 +1,7 @@
+CREATE TYPE "ChatMemberRole" AS ENUM ('ADMIN', 'MEMBER');
+
+ALTER TABLE "Chat"
+ADD COLUMN "name" TEXT;
+
+ALTER TABLE "ChatMember"
+ADD COLUMN "role" "ChatMemberRole" NOT NULL DEFAULT 'MEMBER';

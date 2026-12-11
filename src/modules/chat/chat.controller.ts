@@ -5,21 +5,118 @@ import { ApiResponse } from '../../utils/api-response.js';
 import { asyncHandler } from '../../utils/async-handler.js';
 import { chatService } from './chat.service.js';
 import {
+   type AddGroupMembersInput,
    listChatsQuerySchema,
    messagesQuerySchema,
+   type CreateGroupInput,
    type ChatParams,
+   type GroupMemberRole,
    type CreateChatInput,
    type LastSeenInput,
    type ListChatsQuery,
    type MessageParams,
    type MessagesQuery,
    type SendMessageInput,
+   type RenameGroupInput,
 } from './chat.validation.js';
 
 function userId(req: Parameters<RequestHandler>[0]): string {
    if (!req.auth) throw new ApiError(401, 'Authentication required');
    return req.auth.userId;
 }
+
+// 1. Create a named group and make the caller its first admin.
+export const createGroup: RequestHandler = asyncHandler(async (req, res) => {
+   const data = await chatService.createGroup(
+      userId(req),
+      req.body as CreateGroupInput
+   );
+   ApiResponse(201, 'Group created successfully', data, res);
+});
+
+// 2. List the caller's groups with a cursor for the next page.
+export const listGroups: RequestHandler = asyncHandler(async (req, res) => {
+   const query = listChatsQuerySchema.parse(req.query) as ListChatsQuery;
+   const data = await chatService.listGroups(userId(req), query);
+   ApiResponse(200, 'Groups fetched successfully', data, res);
+});
+
+// 3. Get group details and its member list.
+export const getGroup: RequestHandler = asyncHandler(async (req, res) => {
+   const { chatId } = req.params as unknown as ChatParams;
+   const data = await chatService.getGroup(chatId, userId(req));
+   ApiResponse(200, 'Group fetched successfully', data, res);
+});
+
+// 4. Rename a group as an admin.
+export const renameGroup: RequestHandler = asyncHandler(async (req, res) => {
+   const { chatId } = req.params as unknown as ChatParams;
+   const data = await chatService.renameGroup(
+      chatId,
+      userId(req),
+      req.body as RenameGroupInput
+   );
+   ApiResponse(200, 'Group renamed successfully', data, res);
+});
+
+// 5. List the members of a group.
+export const listGroupMembers: RequestHandler = asyncHandler(async (req, res) => {
+   const { chatId } = req.params as unknown as ChatParams;
+   const data = await chatService.listGroupMembers(chatId, userId(req));
+   ApiResponse(200, 'Group members fetched successfully', data, res);
+});
+
+// 6. Add members to a group as an admin.
+export const addGroupMembers: RequestHandler = asyncHandler(async (req, res) => {
+   const { chatId } = req.params as unknown as ChatParams;
+   const data = await chatService.addGroupMembers(
+      chatId,
+      userId(req),
+      req.body as AddGroupMembersInput
+   );
+   ApiResponse(200, 'Group members updated successfully', data, res);
+});
+
+// 7. Change a group member's role as an admin.
+export const updateGroupMemberRole: RequestHandler = asyncHandler(
+   async (req, res) => {
+      const { chatId, userId: targetId } = req.params as unknown as {
+         chatId: string;
+         userId: string;
+      };
+      const body = req.body as { role: GroupMemberRole };
+      const data = await chatService.updateGroupMemberRole(
+         chatId,
+         userId(req),
+         targetId,
+         body.role
+      );
+      ApiResponse(200, 'Group member role updated successfully', data, res);
+   }
+);
+
+// 8. Remove a member, or let the signed-in member leave the group.
+export const removeGroupMember: RequestHandler = asyncHandler(
+   async (req, res) => {
+      const { chatId, userId: targetId } = req.params as unknown as {
+         chatId: string;
+         userId: string;
+      };
+      const data = await chatService.removeGroupMember(
+         chatId,
+         userId(req),
+         targetId
+      );
+      ApiResponse(200, 'Group member removed successfully', data, res);
+   }
+);
+
+// 9. Delete a group and its Firestore data as an admin.
+export const deleteGroup: RequestHandler = asyncHandler(async (req, res) => {
+   const { chatId } = req.params as unknown as ChatParams;
+   const data = await chatService.deleteGroup(chatId, userId(req));
+   ApiResponse(200, 'Group deleted successfully', data, res);
+});
 
 // 1. Find the existing direct chat or create one with the requested user.
 export const createOrGet: RequestHandler = asyncHandler(async (req, res) => {

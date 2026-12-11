@@ -3,16 +3,49 @@ import { ApiError } from '../../utils/api-error.js';
 import { chatRepository } from './chat.repository.js';
 import { messageRepository } from './message.repository.js';
 import type {
+   AddGroupMembersInput,
    CreateChatInput,
+   CreateGroupInput,
+   GroupMemberRole,
    LastSeenInput,
    ListChatsQuery,
    MessagesQuery,
+   RenameGroupInput,
    SendMessageInput,
 } from './chat.validation.js';
 
 async function assertMember(chatId: string, userId: string): Promise<void> {
    const membership = await chatRepository.findMembership(chatId, userId);
    if (!membership) throw new ApiError(404, 'Chat not found');
+}
+
+async function requireGroupMember(chatId: string, userId: string) {
+   const membership = await chatRepository.findGroupMembership(chatId, userId);
+   if (!membership || membership.chat.type !== 'GROUP')
+      throw new ApiError(404, 'Group not found');
+   return membership;
+}
+
+async function requireGroupAdmin(chatId: string, userId: string): Promise<void> {
+   const membership = await requireGroupMember(chatId, userId);
+   if (membership.role !== 'ADMIN')
+      throw new ApiError(403, 'Group admin permission required');
+}
+
+function groupData(group: NonNullable<Awaited<ReturnType<typeof chatRepository.getGroup>>>) {
+   return {
+      chatId: group.id,
+      name: group.name ?? '',
+      type: group.type,
+      createdAt: group.createdAt,
+      members: group.members.map((member) => ({
+         userId: member.userId,
+         name: member.user.name,
+         email: member.user.email,
+         role: member.role,
+         joinedAt: member.joinedAt,
+      })),
+   };
 }
 
 export const chatService = {
@@ -35,6 +68,146 @@ export const chatService = {
          })),
          createdAt: chat.createdAt,
       };
+   },
+
+   // 1. Create a named group and make its creator an admin.
+   async createGroup(userId: string, input: CreateGroupInput) {
+      const memberIds = [
+         ...new Set(input.memberIds.map((id) => id.toLowerCase())),
+      ].filter((id) => id !== userId.toLowerCase());
+      if (memberIds.length === 0)
+         throw new ApiError(400, 'A group needs at least one other member');
+      const group = await chatRepository.createGroup(
+         input.name,
+         userId.toLowerCase(),
+         memberIds
+      );
+      if (!group) throw new ApiError(404, 'One or more users were not found');
+      return groupData(group);
+   },
+
+   // 2. List only the groups the caller belongs to.
+   async listGroups(userId: string, query: ListChatsQuery) {
+      if (query.cursor) {
+         const cursorMembership = await chatRepository.findGroupMembership(
+            query.cursor,
+            userId
+         );
+         if (!cursorMembership || cursorMembership.chat.type !== 'GROUP')
+            throw new ApiError(400, 'Group cursor is invalid');
+      }
+      const rows = await chatRepository.listGroupsForUser(
+         userId,
+         query.limit,
+         query.cursor
+      );
+      const hasMore = rows.length > query.limit;
+      return {
+         groups: rows.slice(0, query.limit).map(groupData),
+         nextCursor: hasMore ? (rows[query.limit - 1]?.id ?? null) : null,
+      };
+   },
+
+   // 3. Return group details to one of its members.
+   async getGroup(chatId: string, userId: string) {
+      await requireGroupMember(chatId, userId);
+      const group = await chatRepository.getGroup(chatId);
+      if (!group) throw new ApiError(404, 'Group not found');
+      return groupData(group);
+   },
+
+   // 4. Rename a group when the caller is an admin.
+   async renameGroup(chatId: string, userId: string, input: RenameGroupInput) {
+      await requireGroupAdmin(chatId, userId);
+      const result = await chatRepository.renameGroup(chatId, input.name);
+      if (result.count !== 1) throw new ApiError(404, 'Group not found');
+      const group = await chatRepository.getGroup(chatId);
+      if (!group) throw new ApiError(404, 'Group not found');
+      return groupData(group);
+   },
+
+   // 5. Return the roster for a group the caller belongs to.
+   async listGroupMembers(chatId: string, userId: string) {
+      await requireGroupMember(chatId, userId);
+      const members = await chatRepository.listGroupMembers(chatId);
+      return {
+         members: members.map((member) => ({
+            userId: member.userId,
+            name: member.user.name,
+            email: member.user.email,
+            role: member.role,
+            joinedAt: member.joinedAt,
+         })),
+      };
+   },
+
+   // 6. Add existing users to a group; repeat IDs are ignored.
+   async addGroupMembers(
+      chatId: string,
+      actorId: string,
+      input: AddGroupMembersInput
+   ) {
+      await requireGroupAdmin(chatId, actorId);
+      const userIds = [...new Set(input.userIds.map((id) => id.toLowerCase()))];
+      const added = await chatRepository.addGroupMembers(chatId, userIds);
+      if (!added) throw new ApiError(404, 'One or more users were not found');
+      return this.listGroupMembers(chatId, actorId);
+   },
+
+   // 7. Promote or demote a member while keeping at least one group admin.
+   async updateGroupMemberRole(
+      chatId: string,
+      actorId: string,
+      targetId: string,
+      role: GroupMemberRole
+   ) {
+      await requireGroupAdmin(chatId, actorId);
+      const result = await chatRepository.updateGroupMemberRole(
+         chatId,
+         targetId.toLowerCase(),
+         role
+      );
+      if (result === 'member-not-found')
+         throw new ApiError(404, 'Group member not found');
+      if (result === 'last-admin')
+         throw new ApiError(409, 'A group must have at least one admin');
+      const members = await chatRepository.listGroupMembers(chatId);
+      const member = members.find(
+         (candidate) => candidate.userId.toLowerCase() === targetId.toLowerCase()
+      );
+      if (!member) throw new ApiError(404, 'Group member not found');
+      return {
+         userId: member.userId,
+         name: member.user.name,
+         email: member.user.email,
+         role: member.role,
+         joinedAt: member.joinedAt,
+      };
+   },
+
+   // 8. Remove a member; members may leave if another admin remains.
+   async removeGroupMember(chatId: string, actorId: string, targetId: string) {
+      const actor = await requireGroupMember(chatId, actorId);
+      if (actor.role !== 'ADMIN' && actorId.toLowerCase() !== targetId.toLowerCase())
+         throw new ApiError(403, 'Group admin permission required');
+      const result = await chatRepository.removeGroupMember(
+         chatId,
+         targetId.toLowerCase()
+      );
+      if (result === 'member-not-found')
+         throw new ApiError(404, 'Group member not found');
+      if (result === 'last-admin')
+         throw new ApiError(409, 'A group must have at least one admin');
+      return {};
+   },
+
+   // 9. Delete group records and their Firestore messages and receipts.
+   async deleteGroup(chatId: string, userId: string) {
+      await requireGroupAdmin(chatId, userId);
+      await messageRepository.deleteChatData(chatId);
+      const result = await chatRepository.deleteGroup(chatId);
+      if (result.count !== 1) throw new ApiError(404, 'Group not found');
+      return {};
    },
 
    // 2. Store the message and sync its latest activity to the chat record.
@@ -112,10 +285,12 @@ export const chatService = {
       const chats = rows.slice(0, query.limit).map((chat) => ({
          chatId: chat.id,
          type: chat.type,
-         members: chat.members.map(({ user }) => ({
+         name: chat.name,
+         members: chat.members.map(({ user, role }) => ({
             id: user.id,
             name: user.name,
             email: user.email,
+            role,
          })),
          lastMessageAt: chat.lastMessageAt,
          lastMessagePreview: chat.lastMessagePreview,
