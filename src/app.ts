@@ -11,7 +11,6 @@ import { userRoutes } from './modules/user/user.routes.js';
 
 export const app = express();
 
-
 // parsing json data
 app.use(
    express.json({
@@ -22,10 +21,9 @@ app.use(
 // parsing urlencoded data
 app.use(express.urlencoded({ extended: true, limit: '16kb' }));
 
-
 // serving static files
 app.use(express.static('public'));
-app.use(cookieParser( env.ACCESS_TOKEN_SECRET));
+app.use(cookieParser(env.ACCESS_TOKEN_SECRET));
 // cors config
 const rawOrigins = env.CLIENT_URL?.trim();
 
@@ -43,8 +41,6 @@ app.use(
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
    })
 );
-
-
 
 app.get('/health', (_req, res) => {
    res.json({ success: true, message: 'OK', data: {} });

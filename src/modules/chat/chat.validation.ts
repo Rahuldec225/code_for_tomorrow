@@ -17,7 +17,9 @@ export const createGroupSchema = z.object({
       .array(uuidSchema)
       .min(1)
       .max(99)
-      .refine((ids) => new Set(ids.map((id) => id.toLowerCase())).size === ids.length),
+      .refine(
+         (ids) => new Set(ids.map((id) => id.toLowerCase())).size === ids.length
+      ),
 });
 export const renameGroupSchema = z.object({
    name: z.string().trim().min(1).max(80),
@@ -27,7 +29,9 @@ export const addGroupMembersSchema = z.object({
       .array(uuidSchema)
       .min(1)
       .max(100)
-      .refine((ids) => new Set(ids.map((id) => id.toLowerCase())).size === ids.length),
+      .refine(
+         (ids) => new Set(ids.map((id) => id.toLowerCase())).size === ids.length
+      ),
 });
 export const groupMemberRoleSchema = z.object({
    role: z.enum(['ADMIN', 'MEMBER']),

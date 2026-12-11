@@ -81,49 +81,49 @@ Passwords need 8+ characters with upper case, lower case, a number and a symbol 
 
 All paths start with `/api/auth`.
 
-| Endpoint | Body | Notes |
-| --- | --- | --- |
-| `POST /register` | name, email, password | Returns the profile and verification token, and tries to email it |
-| `POST /verify-email` | token | One-time use |
-| `POST /resend-verification-email` | email | Returns a token if the account is unverified, else `null` |
-| `POST /login` | email, password | Sets cookies |
-| `POST /refresh-token` | token (non-browser only) | Rotates the session. Reusing an old token revokes it |
-| `GET /me` | | Current user |
-| `POST /logout` | | Safe to call twice |
-| `POST /forgot-password` | email | Same reply whether or not the account exists |
-| `POST /reset-password` | token, newPassword | Logs out all sessions |
-| `POST /create-new-password` | currentPassword, newPassword | Needs login. Logs out all sessions |
+| Endpoint                          | Body                         | Notes                                                             |
+| --------------------------------- | ---------------------------- | ----------------------------------------------------------------- |
+| `POST /register`                  | name, email, password        | Returns the profile and verification token, and tries to email it |
+| `POST /verify-email`              | token                        | One-time use                                                      |
+| `POST /resend-verification-email` | email                        | Returns a token if the account is unverified, else `null`         |
+| `POST /login`                     | email, password              | Sets cookies                                                      |
+| `POST /refresh-token`             | token (non-browser only)     | Rotates the session. Reusing an old token revokes it              |
+| `GET /me`                         |                              | Current user                                                      |
+| `POST /logout`                    |                              | Safe to call twice                                                |
+| `POST /forgot-password`           | email                        | Same reply whether or not the account exists                      |
+| `POST /reset-password`            | token, newPassword           | Logs out all sessions                                             |
+| `POST /create-new-password`       | currentPassword, newPassword | Needs login. Logs out all sessions                                |
 
 ### Chats and messages
 
 Login required. All paths start with `/api`.
 
-| Endpoint | Body | Notes |
-| --- | --- | --- |
-| `POST /chat/create` | userBId | Returns the existing chat if there is one |
-| `POST /chat/:chatId/message/send` | text | |
-| `GET /chat/:chatId/messages` | | `limit` (max 100, default 50), `cursor`. Oldest first |
-| `POST /chat/:chatId/message/:messageId/read` | | Not allowed on your own messages |
-| `POST /chat/:chatId/lastseen` | messageId | |
-| `GET /user/chats` | | `limit`, `cursor` |
-| `GET /user/all` | | All users |
-| `GET /user/count` | | Number of users |
+| Endpoint                                     | Body      | Notes                                                 |
+| -------------------------------------------- | --------- | ----------------------------------------------------- |
+| `POST /chat/create`                          | userBId   | Returns the existing chat if there is one             |
+| `POST /chat/:chatId/message/send`            | text      |                                                       |
+| `GET /chat/:chatId/messages`                 |           | `limit` (max 100, default 50), `cursor`. Oldest first |
+| `POST /chat/:chatId/message/:messageId/read` |           | Not allowed on your own messages                      |
+| `POST /chat/:chatId/lastseen`                | messageId |                                                       |
+| `GET /user/chats`                            |           | `limit`, `cursor`                                     |
+| `GET /user/all`                              |           | All users                                             |
+| `GET /user/count`                            |           | Number of users                                       |
 
 ### Groups
 
 All paths start with `/api/chat/groups`. Messaging uses the same endpoints as direct chats.
 
-| Endpoint | Body | Notes |
-| --- | --- | --- |
-| `GET /` | | Your groups, paginated |
-| `POST /` | name, memberIds | You become admin |
-| `GET /:chatId` | | Details and members |
-| `PATCH /:chatId` | name | Admin only |
-| `DELETE /:chatId` | | Admin only. Removes messages too |
-| `GET /:chatId/members` | | |
-| `POST /:chatId/members` | userIds | Admin only |
-| `PATCH /:chatId/members/:userId` | role (`ADMIN` or `MEMBER`) | Admin only |
-| `DELETE /:chatId/members/:userId` | | Admin removes, or you leave. One admin must remain |
+| Endpoint                          | Body                       | Notes                                              |
+| --------------------------------- | -------------------------- | -------------------------------------------------- |
+| `GET /`                           |                            | Your groups, paginated                             |
+| `POST /`                          | name, memberIds            | You become admin                                   |
+| `GET /:chatId`                    |                            | Details and members                                |
+| `PATCH /:chatId`                  | name                       | Admin only                                         |
+| `DELETE /:chatId`                 |                            | Admin only. Removes messages too                   |
+| `GET /:chatId/members`            |                            |                                                    |
+| `POST /:chatId/members`           | userIds                    | Admin only                                         |
+| `PATCH /:chatId/members/:userId`  | role (`ADMIN` or `MEMBER`) | Admin only                                         |
+| `DELETE /:chatId/members/:userId` |                            | Admin removes, or you leave. One admin must remain |
 
 ## Known gaps
 

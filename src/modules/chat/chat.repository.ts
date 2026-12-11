@@ -145,7 +145,11 @@ export const chatRepository = {
          });
          return true;
       }),
-   updateGroupMemberRole: (chatId: string, userId: string, role: GroupMemberRole) =>
+   updateGroupMemberRole: (
+      chatId: string,
+      userId: string,
+      role: GroupMemberRole
+   ) =>
       prisma.$transaction(async (tx) => {
          const member = await tx.chatMember.findUnique({
             where: { chatId_userId: { chatId, userId } },

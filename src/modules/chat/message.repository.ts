@@ -89,7 +89,9 @@ export const messageRepository = {
          await batch.commit();
          if (pending.size < 500) break;
       }
-      await firestore.recursiveDelete(firestore.collection('chats').doc(chatId));
+      await firestore.recursiveDelete(
+         firestore.collection('chats').doc(chatId)
+      );
    },
 
    async writeMessage(input: {

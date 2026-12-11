@@ -26,13 +26,18 @@ async function requireGroupMember(chatId: string, userId: string) {
    return membership;
 }
 
-async function requireGroupAdmin(chatId: string, userId: string): Promise<void> {
+async function requireGroupAdmin(
+   chatId: string,
+   userId: string
+): Promise<void> {
    const membership = await requireGroupMember(chatId, userId);
    if (membership.role !== 'ADMIN')
       throw new ApiError(403, 'Group admin permission required');
 }
 
-function groupData(group: NonNullable<Awaited<ReturnType<typeof chatRepository.getGroup>>>) {
+function groupData(
+   group: NonNullable<Awaited<ReturnType<typeof chatRepository.getGroup>>>
+) {
    return {
       chatId: group.id,
       name: group.name ?? '',
@@ -173,7 +178,8 @@ export const chatService = {
          throw new ApiError(409, 'A group must have at least one admin');
       const members = await chatRepository.listGroupMembers(chatId);
       const member = members.find(
-         (candidate) => candidate.userId.toLowerCase() === targetId.toLowerCase()
+         (candidate) =>
+            candidate.userId.toLowerCase() === targetId.toLowerCase()
       );
       if (!member) throw new ApiError(404, 'Group member not found');
       return {
@@ -188,7 +194,10 @@ export const chatService = {
    // 8. Remove a member; members may leave if another admin remains.
    async removeGroupMember(chatId: string, actorId: string, targetId: string) {
       const actor = await requireGroupMember(chatId, actorId);
-      if (actor.role !== 'ADMIN' && actorId.toLowerCase() !== targetId.toLowerCase())
+      if (
+         actor.role !== 'ADMIN' &&
+         actorId.toLowerCase() !== targetId.toLowerCase()
+      )
          throw new ApiError(403, 'Group admin permission required');
       const result = await chatRepository.removeGroupMember(
          chatId,

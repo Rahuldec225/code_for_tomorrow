@@ -1,4 +1,3 @@
-
 import { app } from './app.js';
 import { env } from './config/env.js';
 import './config/firebase.js';
@@ -54,7 +53,6 @@ const startServer = async () => {
 
       process.once('SIGINT', () => shutdown('SIGINT'));
       process.once('SIGTERM', () => shutdown('SIGTERM'));
-
    } catch (error) {
       console.error('Server startup failed:', error);
       await prisma.$disconnect();

@@ -60,22 +60,26 @@ export const renameGroup: RequestHandler = asyncHandler(async (req, res) => {
 });
 
 // 5. List the members of a group.
-export const listGroupMembers: RequestHandler = asyncHandler(async (req, res) => {
-   const { chatId } = req.params as unknown as ChatParams;
-   const data = await chatService.listGroupMembers(chatId, userId(req));
-   ApiResponse(200, 'Group members fetched successfully', data, res);
-});
+export const listGroupMembers: RequestHandler = asyncHandler(
+   async (req, res) => {
+      const { chatId } = req.params as unknown as ChatParams;
+      const data = await chatService.listGroupMembers(chatId, userId(req));
+      ApiResponse(200, 'Group members fetched successfully', data, res);
+   }
+);
 
 // 6. Add members to a group as an admin.
-export const addGroupMembers: RequestHandler = asyncHandler(async (req, res) => {
-   const { chatId } = req.params as unknown as ChatParams;
-   const data = await chatService.addGroupMembers(
-      chatId,
-      userId(req),
-      req.body as AddGroupMembersInput
-   );
-   ApiResponse(200, 'Group members updated successfully', data, res);
-});
+export const addGroupMembers: RequestHandler = asyncHandler(
+   async (req, res) => {
+      const { chatId } = req.params as unknown as ChatParams;
+      const data = await chatService.addGroupMembers(
+         chatId,
+         userId(req),
+         req.body as AddGroupMembersInput
+      );
+      ApiResponse(200, 'Group members updated successfully', data, res);
+   }
+);
 
 // 7. Change a group member's role as an admin.
 export const updateGroupMemberRole: RequestHandler = asyncHandler(

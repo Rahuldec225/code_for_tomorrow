@@ -70,12 +70,11 @@ async function deliver(action: () => Promise<void>): Promise<void> {
 }
 
 export const authService = {
-
    // 1. Create the account and send its email verification link.
    async register(input: RegisterInput) {
       if (await authRepository.findUserByEmail(input.email))
          throw new ApiError(409, 'An account with this email already exists');
-      
+
       const rawToken = createOpaqueToken();
 
       const passwordHash = await hashPassword(input.password);
@@ -103,7 +102,6 @@ export const authService = {
          token: rawToken,
       };
    },
-
 
    // 2. Mark the account as verified when its email token is valid.
    async verifyEmail(input: VerifyEmailInput) {
